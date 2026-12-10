@@ -65,6 +65,31 @@ def daily_market_index(df: pd.DataFrame) -> pd.Series:
     return df.groupby("date")["market_index"].mean()
 
 
+def city_coordinates(*frames: pd.DataFrame) -> pd.DataFrame:
+    """City -> (lat, lon) as used in the data. Each city has exactly one
+    coordinate pair across both files, so this is a lossless lookup. Used to
+    fill the December chart inputs, which carry no coordinates."""
+    parts = []
+    for df in frames:
+        for end in ("pickup", "delivery"):
+            parts.append(df[[end, f"{end}_lat", f"{end}_lon"]].set_axis(["city", "lat", "lon"], axis=1))
+    coords = pd.concat(parts).drop_duplicates()
+    if coords["city"].duplicated().any():
+        raise ValueError("a city has more than one coordinate pair")
+    return coords.set_index("city")
+
+
+def add_coordinates(df: pd.DataFrame, coords: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    for end in ("pickup", "delivery"):
+        missing = set(out[end]) - set(coords.index)
+        if missing:
+            raise ValueError(f"no coordinates for {end} cities {sorted(missing)}")
+        out[f"{end}_lat"] = out[end].map(coords["lat"])
+        out[f"{end}_lon"] = out[end].map(coords["lon"])
+    return out
+
+
 def _robust_design(df: pd.DataFrame) -> np.ndarray:
     """Simple log-linear design matrix that captures the known structure of
     the rate, used only to find mislabelled targets."""
